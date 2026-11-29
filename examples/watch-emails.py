@@ -3,18 +3,41 @@
 import codecs
 import email
 import email.policy
+import select
 import sys
 import traceback
 from collections.abc import Generator
 
 
-def read_text_iter(delim:str="\0") -> Generator[str]:
-    def read_bytes_iter() -> Generator[bytes]:
-        while True:
-            yield sys.stdin.buffer.read1() # ty: ignore[unresolved-attribute]
+def read_text_iter(delim:str="\0", timeout:float=0.1) -> Generator[str]:
+    def read_bytes_iter(timeout:float) -> Generator[bytes]:
+        assert timeout > 0
+
+        stop_reading = False
+        fd_tgt = sys.stdin.fileno()
+        poller = select.epoll()
+        poller.register(fd_tgt, select.POLLIN|select.POLLHUP)
+
+        while not stop_reading:
+            io_event_list = poller.poll(timeout)
+            for io_event in io_event_list:
+                fd, event = io_event
+                assert fd_tgt == fd
+
+                if event == select.POLLHUP:
+                    print("ERROR: stdin closed")
+                    stop_reading = True
+                elif event == select.POLLIN:
+                    yield sys.stdin.buffer.read1() # ty: ignore[unresolved-attribute]
+                else:
+                    print("ERROR: unexpected condition")
+                    stop_reading = True
+
+        poller.unregister(fd_tgt)
+        poller.close()
 
     remaining_str = ""
-    for text in codecs.iterdecode(read_bytes_iter(), "utf-8"):
+    for text in codecs.iterdecode(read_bytes_iter(timeout), "utf-8"):
         remaining_str += text
         chunk_list = remaining_str.split(delim)
 
