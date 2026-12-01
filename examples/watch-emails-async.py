@@ -64,12 +64,25 @@ def read_line_iter(
 async def handle_email(email_msg: EmailMessage):
     subject = email_msg.get("Subject")
     from_addr = email_msg.get("From")
-    rand_delay = random.randint(1, 10)
-    await asyncio.subprocess.create_subprocess_shell(
+    # print(f"{subject} ({from_addr})")
+
+    rand_delay = random.randint(10, 60)
+    proc = await asyncio.subprocess.create_subprocess_shell(
         f"sleep {rand_delay}; echo \"[$BASHPID] {subject} ({from_addr})\"",
         stdout=sys.stdout
     )
-    # print(f"{subject} ({from_addr})")
+    print(f"PID {proc.pid} started")
+
+    async def wait_for_proc(proc: asyncio.subprocess.Process) -> int:
+        return_code = await proc.wait()
+        return return_code
+
+    def cb_proc_completion(task: asyncio.Task[int]):
+        status = "success" if task.result() == 0 else "failed"
+        print(f"PID {proc.pid} finished ({status})")
+
+    task = asyncio.create_task(wait_for_proc(proc))
+    task.add_done_callback(cb_proc_completion)
 
 
 async def consume_email(
