@@ -193,7 +193,8 @@ def handle_new_emails(
 def imap4_idle_loop(
     imap_handler: IMAP4,
     mailbox: str,
-    email_handler: Callable[[email.message.EmailMessage], None]
+    email_handler: Callable[[email.message.EmailMessage], None],
+    process_existing: bool
 ):
     uids_prev = fetchall_email_uid(imap_handler, mailbox)
     if uids_prev is None:
@@ -202,10 +203,13 @@ def imap4_idle_loop(
 
     debug(f"imap4_idle_loop: uids_init={uids_prev}")
 
-    if uids_prev:
+    if uids_prev and process_existing:
         emails = fetch_emails_by_uids(imap_handler, uids_prev)
-        if emails:
-            handle_new_emails(emails, email_handler)
+        if emails is None:
+            error(f"Failed to handle existing emails in '{mailbox}'")
+            return False
+
+        handle_new_emails(emails, email_handler)
 
     while True:
         if not idle_wait(imap_handler, timeout=29*60):
@@ -236,7 +240,8 @@ def watch_emails(
     user: str,
     passwd: str,
     mailbox: str,
-    email_handler: Callable[[email.message.EmailMessage], None]
+    email_handler: Callable[[email.message.EmailMessage], None],
+    process_existing:bool=False
 ) -> bool:
     imap_class = IMAP4_SSL if use_ssl else IMAP4
 
@@ -258,7 +263,9 @@ def watch_emails(
             return False
 
         info(f"Watching mailbox '{mailbox}'")
-        if not imap4_idle_loop(imap_handler, mailbox_enc, email_handler):
+        if not imap4_idle_loop(
+            imap_handler, mailbox_enc, email_handler, process_existing
+        ):
             error("Failed to watch emails")
             return False
 

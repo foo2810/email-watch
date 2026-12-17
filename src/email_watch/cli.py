@@ -45,6 +45,11 @@ def parse_args() -> argparse.Namespace | None:
         help="enable SSL"
     )
     parser.add_argument(
+        "--process-existing", dest="process_existing", required=False,
+        action="store_true",
+        help="process existing emails in the specified mailbox"
+    )
+    parser.add_argument(
         "--debug", dest="debug", required=False, action="store_true",
         help="enable debug log"
     )
@@ -87,7 +92,8 @@ def main() -> bool:
         args.user,
         passwd,
         args.mailbox,
-        handle_one_new_email
+        handle_one_new_email,
+        args.process_existing
     )
 
     return status
