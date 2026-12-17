@@ -88,6 +88,7 @@ def imap_decode(encoded_str: str) -> str:
 
 
 def fetchall_email_uid(imap_handler: IMAP4, mailbox: str) -> list[int] | None:
+    # FIXME: SELECT command may fail, but that failure not handled
     imap_handler.select(mailbox)
 
     data = None
@@ -196,8 +197,8 @@ def imap4_idle_loop(
 ):
     uids_prev = fetchall_email_uid(imap_handler, mailbox)
     if uids_prev is None:
-        # error(f"Failed to fetch all email uids in '{mailbox}' (init)")
-        uids_prev = []
+        error(f"Failed to fetch uids for existing emails in '{mailbox}'")
+        return False
 
     debug(f"imap4_idle_loop: uids_init={uids_prev}")
 
@@ -240,16 +241,26 @@ def watch_emails(
     imap_class = IMAP4_SSL if use_ssl else IMAP4
 
     with imap_class(host, port) as imap_handler:
-        # FIXME: maybe some exceptions raised if the authentication failed
-        imap_handler.login(user, passwd)
+        try:
+            imap_handler.login(user, passwd)
+        except Exception as e:
+            error(f"Failed to login to IMAP server\n{e}")
+            return False
+
         info("Logged in succeded")
 
         mailbox_enc = imap_encode(mailbox)
         debug(f"Encoded mailbox name: {mailbox_enc}")
-        imap_handler.select(mailbox_enc)
+        try:
+            imap_handler.select(mailbox_enc)
+        except Exception as e:
+            error(f"Failed to select mailbox: {mailbox}\n{e}")
+            return False
 
         info(f"Watching mailbox '{mailbox}'")
-        imap4_idle_loop(imap_handler, mailbox_enc, email_handler)
+        if not imap4_idle_loop(imap_handler, mailbox_enc, email_handler):
+            error("Failed to watch emails")
+            return False
 
         imap_handler.logout()
         info("Logged out")
