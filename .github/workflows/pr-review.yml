@@ -1,0 +1,77 @@
+name: PR Review
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pr-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Gemini CLI review command
+        run: agents/scripts/setup.sh gemini
+
+      - name: Build normalized review target
+        id: target
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          pr_body_file="$(mktemp)"
+          target_file="$(mktemp)"
+          printf '%s\n' "$PR_BODY" > "$pr_body_file"
+
+          agents/scripts/review.sh \
+            --target-only \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --pr-title "$PR_TITLE" \
+            --pr-body-file "$pr_body_file" > "$target_file"
+
+          delimiter="EOF_$(openssl rand -hex 16)"
+          {
+            echo "prompt<<${delimiter}"
+            printf '/email-watch-review '
+            cat "$target_file"
+            echo ""
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+          rm -f "$pr_body_file" "$target_file"
+
+      - name: Run Gemini CLI review
+        id: review
+        uses: google-github-actions/run-gemini-cli@v0
+        with:
+          gemini_api_key: ${{ secrets.GEMINI_API_KEY }}
+          prompt: ${{ steps.target.outputs.prompt }}
+
+      - name: Post review comment
+        if: steps.review.outputs.summary != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REVIEW_BODY: ${{ steps.review.outputs.summary }}
+        run: |
+          comment_file="$(mktemp)"
+          printf '%s\n' "$REVIEW_BODY" > "$comment_file"
+          gh pr comment "$PR_NUMBER" --body-file "$comment_file"
+          rm -f "$comment_file"
