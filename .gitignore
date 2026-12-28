@@ -8,3 +8,18 @@ wheels/
 
 # Virtual environments
 .venv
+
+# Coding agent generated files (keep AGENTS.md and agents/ tracked)
+.agent/
+.agents/
+.antigravity/
+.gemini/
+GEMINI.md
+.claude/
+CLAUDE.md
+.codex/
+.cursor/
+.cursorrules
+.github/copilot-instructions.md
+.github/instructions/
+.github/prompts/
